@@ -2,8 +2,10 @@
 	import { liveQuery } from 'dexie'
 	import { db } from '@/lib/db'
 	import { pb } from '@/lib/pb'
+	import { isInitialSyncing } from '@/lib/sync'
 	import Header from '@/components/Header.svelte'
 	import EmptyState from '@/components/EmptyState.svelte'
+	import LoadingSkeleton from '@/components/LoadingSkeleton.svelte'
 	import SyncBadge from '@/components/SyncBadge.svelte'
 	import Grid from '@/components/ui/Grid.svelte'
 	import { resolve } from '$app/paths'
@@ -73,8 +75,8 @@
 	<!-- Lists container -->
 
 	<div>
-		{#if !$listsWithCounts}
-			<div class="loading-state">A carregar listas...</div>
+		{#if !$listsWithCounts || ($isInitialSyncing && $listsWithCounts.length === 0)}
+			<LoadingSkeleton variant="lists" showSyncBar />
 		{:else if $listsWithCounts.length === 0}
 			<EmptyState
 				icon="cloud"
@@ -119,11 +121,6 @@
 </div>
 
 <style>
-	.loading-state {
-		text-align: center;
-		padding: var(--wa-space-2xl);
-		color: var(--wa-color-neutral-60);
-	}
 	.card {
 		display: flex;
 		width: 100%;

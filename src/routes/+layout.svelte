@@ -4,6 +4,7 @@
 	import { page } from '$app/stores'
 	import { goto } from '$app/navigation'
 	import { currentUser } from '@/lib/pb'
+	import '@/lib/sync'
 	import Grid from '@/components/ui/Grid.svelte'
 
 	let { children } = $props()
@@ -25,7 +26,9 @@
 				import('@awesome.me/webawesome/dist/components/dropdown/dropdown.js'),
 				import('@awesome.me/webawesome/dist/components/dropdown-item/dropdown-item.js'),
 				import('@awesome.me/webawesome/dist/components/select/select.js'),
-				import('@awesome.me/webawesome/dist/components/option/option.js')
+				import('@awesome.me/webawesome/dist/components/option/option.js'),
+				import('@awesome.me/webawesome/dist/components/spinner/spinner.js'),
+				import('@awesome.me/webawesome/dist/components/skeleton/skeleton.js')
 			])
 			componentsLoaded = true
 		} catch (err) {

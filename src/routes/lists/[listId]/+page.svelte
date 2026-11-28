@@ -3,9 +3,10 @@
 	import { goto } from '$app/navigation'
 	import { liveQuery } from 'dexie'
 	import { db } from '@/lib/db'
-	import { triggerSync } from '@/lib/sync'
+	import { triggerSync, isInitialSyncing } from '@/lib/sync'
 	import Grid from '@/components/ui/Grid.svelte'
 	import Header from '@/components/Header.svelte'
+	import LoadingSkeleton from '@/components/LoadingSkeleton.svelte'
 	import ProductCard from '@/components/ProductCard.svelte'
 	import { pb, currentUser } from '@/lib/pb'
 	import SyncBadge from '@/components/SyncBadge.svelte'
@@ -180,7 +181,7 @@
 <div class="container">
 	<Header backHref="/">
 		{#snippet titleSnippet()}
-			{#if $list === undefined}
+			{#if $list === undefined || ($list === null && $isInitialSyncing)}
 				<h1 class="header-title">A carregar lista...</h1>
 			{:else if $list === null}
 				<h1 class="header-title">Lista não encontrada</h1>
@@ -259,18 +260,22 @@
 		{/snippet}
 	</Header>
 
-	{#if $list === null}
+	{#if $list === undefined || ($list === null && $isInitialSyncing)}
+		<LoadingSkeleton variant="products" message="A carregar lista..." showSyncBar />
+	{:else if $list === null}
 		<div class="empty-products">Esta lista não existe ou foi apagada.</div>
 	{:else if $list}
 		<Grid direction="column" gap="l">
 			<!-- Action line with "Adicionar" button -->
 			<Grid justify="space-between" align="center">
-				{#if $list}
-					<div>
-						<SyncBadge />
-						<p>{$openItems ? $openItems.length : 0} produtos</p>
-					</div>
-				{/if}
+				<div>
+					<SyncBadge />
+					{#if $openItems}
+						<p>{$openItems.length} {$openItems.length === 1 ? 'produto' : 'produtos'}</p>
+					{:else}
+						<p>A carregar produtos...</p>
+					{/if}
+				</div>
 				<wa-button href="/lists/{listId}/create" appearance="plain" variant="brand">
 					<wa-icon name="plus"></wa-icon>
 					Adicionar produto
@@ -279,7 +284,7 @@
 
 			<!-- Open Items -->
 			{#if !$openItems}
-				<div class="loading-products">A carregar produtos...</div>
+				<LoadingSkeleton variant="products" message="A carregar produtos..." />
 			{:else if $openItems.length === 0}
 				<div class="empty-products">Nenhum produto em falta.</div>
 			{:else}
