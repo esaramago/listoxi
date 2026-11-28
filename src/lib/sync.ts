@@ -1,4 +1,5 @@
 import { writable, get } from 'svelte/store'
+import type { RecordModel } from 'pocketbase'
 import { db } from './db'
 import { pb, currentUser, inviteUserByEmail } from './pb'
 
@@ -6,9 +7,13 @@ export type SyncState = 'synced' | 'syncing' | 'offline-pending' | 'offline'
 
 export const isOnline = writable(true)
 export const syncState = writable<SyncState>('synced')
+export const isInitialSyncing = writable(false)
 
 let unsubscribeRealtimeLists: (() => void) | null = null
 let unsubscribeRealtimeItems: (() => void) | null = null
+let activeSyncPromise: Promise<void> | null = null
+let syncQueued = false
+let hasSyncedForCurrentUser = false
 
 // Helper to check if there are pending offline changes
 export async function hasPendingChanges(): Promise<boolean> {
@@ -32,7 +37,24 @@ export async function updateSyncState() {
 }
 
 // The main sync function
-export async function triggerSync() {
+export async function triggerSync(): Promise<void> {
+	if (activeSyncPromise) {
+		syncQueued = true
+		return activeSyncPromise
+	}
+
+	activeSyncPromise = runSync().finally(async () => {
+		activeSyncPromise = null
+		if (syncQueued) {
+			syncQueued = false
+			await triggerSync()
+		}
+	})
+
+	return activeSyncPromise
+}
+
+async function runSync() {
 	const online = get(isOnline)
 	const user = get(currentUser)
 
@@ -185,72 +207,75 @@ export async function triggerSync() {
 		})
 		const validRemoteListIds = validRemoteLists.map((l) => l.id)
 
-		// Delete local lists that are marked synced but do not exist on the remote server
-		const currentLists = await db.lists.toArray()
-		for (const localList of currentLists) {
-			if (localList.sync_status === 'synced' && !validRemoteListIds.includes(localList.id)) {
-				// Only delete if this local list was owned by or shared with this user
-				if (localList.owner === user.id || localList.shared_with?.includes(user.id)) {
-					await db.lists.delete(localList.id)
-					await db.items.where('list').equals(localList.id).delete()
-				}
-			}
-		}
-
-		// Upsert remote lists into local IndexedDB
-		for (const rList of validRemoteLists) {
-			const existing = await db.lists.get(rList.id)
-			// Only overwrite if local status is 'synced' (no offline pending edits)
-			if (!existing || existing.sync_status === 'synced') {
-				await db.lists.put({
-					id: rList.id,
-					name: rList.name,
-					owner: rList.owner,
-					shared_with: rList.shared_with || [],
-					sync_status: 'synced',
-					updated: rList.updated,
-					emoji: rList.emoji || ''
-				})
-			}
-		}
-
-		// 4. Fetch remote items for all lists
+		// 4. Fetch remote items before modifying IndexedDB so lists and items update atomically
+		let remoteItems: RecordModel[] = []
 		if (validRemoteListIds.length > 0) {
-			// PocketBase filter helper to get items in user's lists
 			const listFilter = validRemoteListIds.map((id) => `list="${id}"`).join('||')
-			const remoteItems = await pb.collection('items').getFullList({
+			remoteItems = await pb.collection('items').getFullList({
 				filter: listFilter,
 				requestKey: null
 			})
-			const remoteItemIds = remoteItems.map((i) => i.id)
+		}
+		const remoteItemIds = remoteItems.map((i) => i.id)
 
-			// Delete local items that are marked synced but do not exist on remote
-			const currentItems = await db.items.toArray()
-			for (const localItem of currentItems) {
-				// Only delete if it belongs to one of the fetched lists
-				if (localItem.sync_status === 'synced' && validRemoteListIds.includes(localItem.list) && !remoteItemIds.includes(localItem.id)) {
-					await db.items.delete(localItem.id)
+		// 5. Apply all list and item updates in a single atomic IndexedDB transaction
+		// so liveQuery never sees lists before their items are populated (avoiding 0 counts)
+		await db.transaction('rw', db.lists, db.items, async () => {
+			// Delete local lists that are marked synced but do not exist on the remote server
+			const currentLists = await db.lists.toArray()
+			for (const localList of currentLists) {
+				if (localList.sync_status === 'synced' && !validRemoteListIds.includes(localList.id)) {
+					if (localList.owner === user.id || localList.shared_with?.includes(user.id)) {
+						await db.lists.delete(localList.id)
+						await db.items.where('list').equals(localList.id).delete()
+					}
 				}
 			}
 
-			// Upsert remote items into local IndexedDB
-			for (const rItem of remoteItems) {
-				const existing = await db.items.get(rItem.id)
+			// Upsert remote lists into local IndexedDB
+			for (const rList of validRemoteLists) {
+				const existing = await db.lists.get(rList.id)
 				if (!existing || existing.sync_status === 'synced') {
-					await db.items.put({
-						id: rItem.id,
-						list: rItem.list,
-						name: rItem.name,
-						quantity: rItem.quantity,
-						details: rItem.details || '',
-						bought: rItem.bought,
+					await db.lists.put({
+						id: rList.id,
+						name: rList.name,
+						owner: rList.owner,
+						shared_with: rList.shared_with || [],
 						sync_status: 'synced',
-						updated: rItem.updated,
-						created: rItem.created
+						updated: rList.updated,
+						emoji: rList.emoji || ''
 					})
 				}
 			}
-		}
+
+			// Delete local items that are marked synced but do not exist on remote
+			if (validRemoteListIds.length > 0) {
+				const currentItems = await db.items.toArray()
+				for (const localItem of currentItems) {
+					if (localItem.sync_status === 'synced' && validRemoteListIds.includes(localItem.list) && !remoteItemIds.includes(localItem.id)) {
+						await db.items.delete(localItem.id)
+					}
+				}
+
+				// Upsert remote items into local IndexedDB
+				for (const rItem of remoteItems) {
+					const existing = await db.items.get(rItem.id)
+					if (!existing || existing.sync_status === 'synced') {
+						await db.items.put({
+							id: rItem.id,
+							list: rItem.list,
+							name: rItem.name,
+							quantity: rItem.quantity,
+							details: rItem.details || '',
+							bought: rItem.bought,
+							sync_status: 'synced',
+							updated: rItem.updated,
+							created: rItem.created
+						})
+					}
+				}
+			}
+		})
 
 		// Setup realtime subscription after initial full sync
 		setupRealtimeSubscriptions()
@@ -377,9 +402,19 @@ if (typeof window !== 'undefined') {
 // Watch user change to trigger sync or clear IndexedDB
 currentUser.subscribe(async (user) => {
 	if (user) {
-		await triggerSync()
+		if (!hasSyncedForCurrentUser) {
+			hasSyncedForCurrentUser = true
+			isInitialSyncing.set(true)
+			try {
+				await triggerSync()
+			} finally {
+				isInitialSyncing.set(false)
+			}
+		}
 	} else {
 		// Logged out, clear database local cache to prevent data exposure between logins
+		hasSyncedForCurrentUser = false
+		isInitialSyncing.set(false)
 		cleanupSubscriptions()
 		await db.lists.clear()
 		await db.items.clear()
