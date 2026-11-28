@@ -58,7 +58,7 @@
 		if (!authChecked) return
 
 		// Prevent infinite loop by checking current path before redirecting
-		if (!user && path !== '/login') {
+		if (!user && path !== '/login' && path !== '/reset-password') {
 			goto('/login')
 		} else if (user && path === '/login') {
 			goto('/')
