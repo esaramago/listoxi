@@ -1,25 +1,21 @@
 migrate(
-	(db) => {
-		const dao = new Dao(db)
-		const collection = dao.findCollectionByNameOrId('lists')
+	(app) => {
+		const collection = app.findCollectionByNameOrId('lists')
 
-		collection.schema.addField(
-			new SchemaField({
+		collection.fields.add(
+			new TextField({
 				name: 'emoji',
-				type: 'text',
-				required: false,
-				options: {}
+				required: false
 			})
 		)
 
-		return dao.saveCollection(collection)
+		return app.save(collection)
 	},
-	(db) => {
-		const dao = new Dao(db)
-		const collection = dao.findCollectionByNameOrId('lists')
+	(app) => {
+		const collection = app.findCollectionByNameOrId('lists')
 
-		collection.schema.removeField('emoji')
+		collection.fields.removeByName('emoji')
 
-		return dao.saveCollection(collection)
+		return app.save(collection)
 	}
 )
