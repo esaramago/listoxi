@@ -23,6 +23,9 @@ RUN pnpm build
 # Stage 2: Serve static files using Nginx
 FROM nginx:alpine
 
+# Upgrade Alpine packages to include latest security patches
+RUN apk upgrade --no-cache
+
 # Copy custom Nginx configuration
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 

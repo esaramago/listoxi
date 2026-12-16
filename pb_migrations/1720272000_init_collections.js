@@ -1,12 +1,10 @@
-migrate((db) => {
-	const dao = new Dao(db)
-
+migrate((app) => {
 	// 1. Update rules for the system 'users' collection to enable creation by authenticated users (invitations)
-	const usersCollection = dao.findCollectionByNameOrId('users')
+	const usersCollection = app.findCollectionByNameOrId('users')
 	usersCollection.listRule = '@request.auth.id != ""'
 	usersCollection.viewRule = '@request.auth.id != ""'
 	usersCollection.createRule = '@request.auth.id != ""'
-	dao.saveCollection(usersCollection)
+	app.save(usersCollection)
 
 	// 2. Create 'lists' collection
 	const listsCollection = new Collection({
@@ -17,40 +15,33 @@ migrate((db) => {
 		createRule: 'owner = @request.auth.id',
 		updateRule: 'owner = @request.auth.id || shared_with.id ?= @request.auth.id',
 		deleteRule: 'owner = @request.auth.id',
-		schema: [
+		fields: [
 			{
 				name: 'name',
 				type: 'text',
-				required: true,
-				options: {}
+				required: true
 			},
 			{
 				name: 'owner',
 				type: 'relation',
 				required: true,
-				options: {
-					collectionId: 'users',
-					cascadeDelete: true,
-					minSelect: null,
-					maxSelect: 1,
-					displayFields: []
-				}
+				collectionId: usersCollection.id,
+				cascadeDelete: true,
+				minSelect: 0,
+				maxSelect: 1
 			},
 			{
 				name: 'shared_with',
 				type: 'relation',
 				required: false,
-				options: {
-					collectionId: 'users',
-					cascadeDelete: false,
-					minSelect: null,
-					maxSelect: null,
-					displayFields: []
-				}
+				collectionId: usersCollection.id,
+				cascadeDelete: false,
+				minSelect: 0,
+				maxSelect: 999
 			}
 		]
 	})
-	dao.saveCollection(listsCollection)
+	app.save(listsCollection)
 
 	// 3. Create 'items' collection
 	const itemsCollection = new Collection({
@@ -61,48 +52,40 @@ migrate((db) => {
 		createRule: '@request.auth.id != ""',
 		updateRule: 'list.owner = @request.auth.id || list.shared_with.id ?= @request.auth.id',
 		deleteRule: 'list.owner = @request.auth.id || list.shared_with.id ?= @request.auth.id',
-		schema: [
+		fields: [
 			{
 				name: 'list',
 				type: 'relation',
 				required: true,
-				options: {
-					collectionId: 'lists',
-					cascadeDelete: true,
-					minSelect: null,
-					maxSelect: 1,
-					displayFields: []
-				}
+				collectionId: listsCollection.id,
+				cascadeDelete: true,
+				minSelect: 0,
+				maxSelect: 1
 			},
 			{
 				name: 'name',
 				type: 'text',
-				required: true,
-				options: {}
+				required: true
 			},
 			{
 				name: 'quantity',
 				type: 'number',
 				required: true,
-				options: {
-					min: 1,
-					max: null,
-					noDecimal: true
-				}
+				min: 1,
+				max: null,
+				onlyInt: true
 			},
 			{
 				name: 'details',
 				type: 'text',
-				required: false,
-				options: {}
+				required: false
 			},
 			{
 				name: 'bought',
 				type: 'bool',
-				required: false,
-				options: {}
+				required: false
 			}
 		]
 	})
-	dao.saveCollection(itemsCollection)
+	app.save(itemsCollection)
 })
