@@ -1,7 +1,7 @@
 FROM alpine:latest
 
 # Define PocketBase version
-ARG PB_VERSION=0.43.1
+ARG PB_VERSION=0.43.3
 
 # Upgrade Alpine packages and install runtime dependencies
 RUN apk upgrade --no-cache && \
